@@ -1,0 +1,11 @@
+.demo/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Machine-local Compose overrides (for example a proxy CA or pre-fetched extensions)
+compose.override.yaml
+# Local git worktrees
+.claude/worktrees/
+# Playwright for docs/screenshots/capture.js (npm install playwright@1)
+node_modules/

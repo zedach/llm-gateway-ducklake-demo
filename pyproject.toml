@@ -1,0 +1,45 @@
+[project]
+name = "llm-gateway-ducklake-demo"
+version = "1.0.0"
+description = "Scripts and tests for the LLM gateway analytics demo on DuckLake"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = [
+    "adbc-driver-flightsql==1.13.0",
+    "adbc-driver-manager==1.13.0",
+    "pyarrow==26.0.1",
+    "httpx==0.28.1",
+]
+
+[dependency-groups]
+# notebooks/same_policy_every_door.py: the same tables through ADBC, by two doors
+notebook = [
+    "marimo==0.25.2",
+    "polars==2.1.0",
+    "altair==6.3.0",
+    "adbc-driver-flightsql==1.13.0",
+    # no wheel for macOS on Intel: there the notebook shows the Flight SQL door only
+    "adbc-driver-quack==1.0.4; sys_platform != 'darwin' or platform_machine == 'arm64'",
+]
+tools = [
+    "qod==0.15.1",
+]
+dev = [
+    "pytest==9.2.0",
+    "duckdb==2.0.0",
+    # the Superset image's dialect, imported by tests/unit/test_qod_dialect.py (same pins as images/superset);
+    # flightsql-dbapi from the fork that sends the headers on the handshake (upstream is archived)
+    "flightsql-dbapi @ https://github.com/zedach/flightsql-dbapi/archive/af228238bcbadcad48550c03605649a9434db201.tar.gz",
+    "sqlalchemy==1.4.54",
+    "protobuf==7.36.2",
+    # tests/unit/test_compose_ports.py reads compose.yaml
+    "pyyaml==6.0.3",
+]
+
+[tool.uv]
+package = false
+default-groups = ["dev", "notebook"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

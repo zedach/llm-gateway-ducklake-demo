@@ -1,0 +1,11 @@
+# Known limits
+
+This chapter lists what the demo does not do, or does only in part, in this version.
+
+- The seed runs at every start and tops up the 30 days before that day (the seed puts two synthetic cost spikes on yesterday, which the anomaly chart shows) and the current month's budgets. A stack left running across a UTC midnight shows the new day's anomalies after its next start (`docker compose up -d` again). With real provider keys, keep `TRAFFIC_ENABLED=0` in `.env` so that this `up -d` does not restart the traffic generator ([Real keys](real-keys-and-agents.md#real-providers)).
+- The SeaweedFS file browser reads the lake's Parquet files directly: anyone on this machine can read every table there, outside QoD's grants and row policies.
+- Starflow's web UI (profile `ui`) cannot draw this project's lineage: its Lineage tab fails with `NullPointerException: ... "jdbcColumns" is null` (Starflow 1.9.1 on QoD 0.15.1). The error comes from the column resolver (jsqltranspiler), which fails on two things in our transforms. A `SELECT *` on a table whose catalog and schema it does not know fails even in lenient mode; [starlake-ai/jsqltranspiler#165](https://github.com/starlake-ai/jsqltranspiler/pull/165) fixes it. A column named `month` on its own is fixed in jsqltranspiler 1.17 and JSQLParser 5.4.272, which Starflow took in [#1990](https://github.com/starlake-ai/starflow/pull/1990) and [#1996](https://github.com/starlake-ai/starflow/pull/1996). Starflow 1.9.1, the version pinned here, still fails as described; the status of those three pull requests is on their pages.
+- A Starflow refresh is two commits (`TRUNCATE`, then `INSERT`): a query that lands between them sees an empty modeled table for well under a second.
+- The `p95 latency` column is the request-weighted average of daily p95 values from `daily_team_spend`.
+- After the agent's fix is merged, the support lead's budget and modeled charts count `legacy-1` under support (they use the key-to-team map), while the raw-table charts still filter on the gateway's own `team_id`, which is empty for that key.
+- Every upstream image is published for amd64 and arm64. CI runs the tests on Linux amd64. The full suite has also passed on macOS on Apple silicon (linux/arm64), and the Starflow UI ran there. Windows (WSL2) has not been tested.

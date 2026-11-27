@@ -1,0 +1,241 @@
+{
+  "description": "One dashboard definition; bootstrap/superset.py builds it for the main QoD connection and for the branch preview. Every dataset is virtual SQL with three-part names. Superset users reach QoD as their mapped QoD principal, so the same dashboard shows each user the rows QoD allows.",
+  "datasets": {
+    "budget_burn_this_month": {
+      "sql": "SELECT team_id, budget_usd, spend_mtd, projected_month_end, projected_overrun_day, days_elapsed, days_in_month, month FROM acme_gateway.analytics.budget_burn WHERE month = date_trunc('month', current_date)::DATE"
+    },
+    "daily_team_spend": {
+      "sql": "SELECT request_day, team_id, model_group, provider, requests, prompt_tokens, completion_tokens, prompt_tokens + completion_tokens AS tokens, spend, errors, p95_latency_ms, live_requests FROM acme_gateway.analytics.daily_team_spend",
+      "temporal": "request_day"
+    },
+    "cost_anomalies": {
+      "sql": "SELECT request_day, api_key_alias, team_id, spend, baseline_avg, ratio FROM acme_gateway.analytics.cost_anomalies"
+    },
+    "spend_by_key_this_month": {
+      "sql": "SELECT r.request_day, r.api_key_alias, coalesce(r.team_id, m.team_id, 'unattributed') AS team_id, r.model_group, r.spend FROM acme_gateway.telemetry.llm_requests r LEFT JOIN acme_gateway.analytics.key_team_map m ON r.api_key_alias = m.api_key_alias WHERE r.request_day >= date_trunc('month', current_date)::DATE",
+      "comment": "Reads the raw table and the key-to-team map directly, so a branch preview reflects a map change without a Starflow run."
+    },
+    "requests_by_source": {
+      "sql": "SELECT request_day, CASE WHEN client_source = 'seed' THEN 'seeded history' ELSE 'live (LiteLLM -> sink -> QoD)' END AS source, team_id FROM acme_gateway.telemetry.llm_requests WHERE request_day >= current_date - 30",
+      "temporal": "request_day"
+    }
+  },
+  "charts": [
+    {
+      "key": "spend_vs_budget",
+      "name": "Spend this month vs budget, with month-end projection",
+      "dataset": "budget_burn_this_month",
+      "viz_type": "echarts_timeseries_bar",
+      "x_axis": "team_id",
+      "metrics": [
+        [
+          "SUM(spend_mtd)",
+          "Spend so far (USD)"
+        ],
+        [
+          "SUM(projected_month_end)",
+          "Projected month end (USD)"
+        ],
+        [
+          "SUM(budget_usd)",
+          "Budget (USD)"
+        ]
+      ],
+      "width": 6
+    },
+    {
+      "key": "spend_by_team",
+      "name": "Spend by team this month, including unattributed",
+      "dataset": "spend_by_key_this_month",
+      "viz_type": "echarts_timeseries_bar",
+      "x_axis": "team_id",
+      "metrics": [
+        [
+          "SUM(spend)",
+          "Spend (USD)"
+        ]
+      ],
+      "order_desc": true,
+      "width": 6
+    },
+    {
+      "key": "requests_per_day",
+      "name": "Requests per day by model",
+      "dataset": "daily_team_spend",
+      "viz_type": "echarts_timeseries_line",
+      "x_axis": "request_day",
+      "time_grain": "P1D",
+      "groupby": [
+        "model_group"
+      ],
+      "metrics": [
+        [
+          "SUM(requests)",
+          "Requests"
+        ]
+      ],
+      "stack": true,
+      "width": 6,
+      "where": "request_day < current_date"
+    },
+    {
+      "key": "tokens_per_day",
+      "name": "Tokens per day by model",
+      "dataset": "daily_team_spend",
+      "viz_type": "echarts_timeseries_line",
+      "x_axis": "request_day",
+      "time_grain": "P1D",
+      "groupby": [
+        "model_group"
+      ],
+      "metrics": [
+        [
+          "SUM(tokens)",
+          "Tokens"
+        ]
+      ],
+      "stack": true,
+      "width": 6,
+      "where": "request_day < current_date"
+    },
+    {
+      "key": "latency_errors",
+      "name": "p95 latency and error rate by model (last 30 days)",
+      "dataset": "daily_team_spend",
+      "viz_type": "table",
+      "groupby": [
+        "model_group",
+        "provider"
+      ],
+      "metrics": [
+        [
+          "SUM(p95_latency_ms * requests) / SUM(requests)",
+          "p95 latency, ms (daily p95, request-weighted)"
+        ],
+        [
+          "SUM(errors) * 1.0 / SUM(requests)",
+          "Error rate"
+        ],
+        [
+          "SUM(requests)",
+          "Requests"
+        ]
+      ],
+      "order_desc": true,
+      "width": 6,
+      "column_formats": {
+        "Error rate": ".2%",
+        "p95 latency, ms (daily p95, request-weighted)": ",.0f",
+        "Requests": ",d"
+      },
+      "height": 30
+    },
+    {
+      "key": "anomalies",
+      "name": "Cost anomalies (spend at least 3x the key's 14-day average)",
+      "dataset": "cost_anomalies",
+      "viz_type": "table",
+      "groupby": [
+        "request_day",
+        "api_key_alias",
+        "team_id"
+      ],
+      "metrics": [
+        [
+          "SUM(spend)",
+          "Spend (USD)"
+        ],
+        [
+          "SUM(baseline_avg)",
+          "14-day average (USD)"
+        ],
+        [
+          "MAX(ratio)",
+          "Ratio"
+        ]
+      ],
+      "order_desc": true,
+      "width": 6,
+      "column_formats": {
+        "Spend (USD)": "$,.2f",
+        "14-day average (USD)": "$,.2f",
+        "Ratio": ".1f"
+      },
+      "height": 30
+    },
+    {
+      "key": "top_keys",
+      "name": "Top 10 API keys by cost this month",
+      "dataset": "spend_by_key_this_month",
+      "viz_type": "table",
+      "groupby": [
+        "api_key_alias",
+        "team_id"
+      ],
+      "metrics": [
+        [
+          "SUM(spend)",
+          "Spend (USD)"
+        ]
+      ],
+      "order_desc": true,
+      "row_limit": 10,
+      "width": 6,
+      "column_formats": {
+        "Spend (USD)": "$,.2f"
+      },
+      "height": 54
+    },
+    {
+      "key": "live_vs_seed",
+      "name": "Rows per day: seeded history vs live traffic",
+      "dataset": "requests_by_source",
+      "viz_type": "echarts_timeseries_bar",
+      "x_axis": "request_day",
+      "time_grain": "P1D",
+      "groupby": [
+        "source"
+      ],
+      "metrics": [
+        [
+          "COUNT(*)",
+          "Rows"
+        ]
+      ],
+      "stack": true,
+      "width": 6,
+      "height": 54
+    }
+  ],
+  "dashboards": [
+    {
+      "connection": "qod",
+      "title": "LLM gateway",
+      "roles": [
+        "gateway_viewer"
+      ]
+    },
+    {
+      "connection": "branch_preview",
+      "title": "LLM gateway (branch preview)",
+      "roles": [
+        "branch_reviewer"
+      ]
+    }
+  ],
+  "label_colors": {
+    "Spend so far (USD)": "#2563EB",
+    "Projected month end (USD)": "#EA580C",
+    "Budget (USD)": "#94A3B8",
+    "Spend (USD)": "#2563EB",
+    "claude-sonnet-4-5": "#7C3AED",
+    "claude-haiku-4-5": "#059669",
+    "gpt-4o-mini": "#D97706",
+    "seeded history": "#94A3B8",
+    "live (LiteLLM -> sink -> QoD)": "#DB2777",
+    "data": "#0D9488",
+    "support": "#C026D3",
+    "product": "#65A30D",
+    "unattributed": "#64748B"
+  }
+}

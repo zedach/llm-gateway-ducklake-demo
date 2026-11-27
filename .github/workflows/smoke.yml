@@ -1,0 +1,54 @@
+name: smoke
+
+# Brings the whole stack up, runs every test (unit and stack) and tears it down.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A new push to a pull request cancels its run still in progress (each run takes about 15 minutes).
+concurrency:
+  group: smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Free disk space for the images (about 13 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: astral-sh/setup-uv@0c5e2b8115b80b4c7c5ddf6ffdd634974642d182 # v5.4.1
+        with:
+          version: "0.11.32"
+
+      - name: Start the stack
+        run: |
+          docker compose up -d
+          docker compose wait superset-init
+
+      - name: Tests
+        run: |
+          uv sync --frozen
+          uv run pytest tests -v -rfEs --durations=15 2>&1 | tee pytest.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Logs on failure
+        if: failure()
+        run: |
+          docker compose logs --tail 200
+          # last, so the end of the job log shows what failed
+          if [ -f pytest.log ]; then echo "=== pytest summary ==="; tail -n 80 pytest.log; fi
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

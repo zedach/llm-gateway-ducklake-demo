@@ -1,0 +1,16 @@
+version: 1
+application:
+  connectionRef: "qod"
+  # Starflow's own audit tables are not needed here; QoD's ledger records who wrote what.
+  audit:
+    active: false
+  connections:
+    # Quack on Demand over Arrow Flight SQL: the same governed path as BI and the agent.
+    # tenant and pool travel as call headers; the transforms run as svc_starflow.
+    qod:
+      type: "jdbc"
+      options:
+        url: "jdbc:arrow-flight-sql://{{QOD_HOST}}:{{QOD_FLIGHT_PORT}}/?useEncryption=false&tenant=acme&pool=bi"
+        driver: "org.apache.arrow.driver.jdbc.ArrowFlightJdbcDriver"
+        user: "{{QOD_USER}}"
+        password: "{{QOD_PASSWORD}}"

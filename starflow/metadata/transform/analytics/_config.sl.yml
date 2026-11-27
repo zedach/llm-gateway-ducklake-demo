@@ -1,0 +1,4 @@
+version: 1
+transform:
+  name: "analytics"
+  comment: "Modeled tables read by the dashboards, rebuilt from telemetry.llm_requests on every cycle"

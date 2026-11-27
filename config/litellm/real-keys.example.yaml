@@ -1,0 +1,24 @@
+# The same gateway calling the real providers. In .env set LITELLM_CONFIG to this file,
+# ANTHROPIC_API_KEY and/or OPENAI_API_KEY, and TRAFFIC_ENABLED=0 (the traffic generator would
+# bill every request), then run `docker compose up -d`.
+# Keep only the models whose provider key you have. See docs/guide/real-keys-and-agents.md.
+model_list:
+  - model_name: claude-sonnet-4-5
+    litellm_params:
+      model: anthropic/claude-sonnet-4-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: claude-haiku-4-5
+    litellm_params:
+      model: anthropic/claude-haiku-4-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: gpt-4o-mini
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+
+litellm_settings:
+  callbacks: litellm_ducklake_sink.callback.instance

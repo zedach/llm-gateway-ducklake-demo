@@ -1,0 +1,9 @@
+version: 1
+task:
+  name: "cost_anomalies"
+  domain: "analytics"
+  table: "cost_anomalies"
+  tags: ["modeled"]
+  writeStrategy:
+    # On an existing table: TRUNCATE then INSERT, so grants and row policies stay in place.
+    type: "OVERWRITE"

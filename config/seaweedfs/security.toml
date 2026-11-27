@@ -1,0 +1,13 @@
+# SeaweedFS security settings for the demo, read by the master, the volume server, the filer and
+# the S3 gateway (one `weed server` process). The filer's web file browser is published on this
+# machine for reading the lake's files; these two settings keep it read-only for everyone else.
+
+# Pages from another origin may not call the filer from a browser (the default is "*").
+[cors.allowed_origins]
+values = "http://localhost:8888"
+
+# Writes over the filer's HTTP API need a token signed with this key. The S3 gateway, which QoD
+# writes through, signs its own. Demo value: in production, a secret from a secret store.
+[jwt.filer_signing]
+key = "demo-filer-signing-key"
+expires_after_seconds = 10

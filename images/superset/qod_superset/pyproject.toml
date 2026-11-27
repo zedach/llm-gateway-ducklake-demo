@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qod-superset"
+version = "1.0.0"
+requires-python = ">=3.10"
+
+[project.entry-points."sqlalchemy.dialects"]
+qod = "qod_superset.dialect:QoDDialect"
+
+[project.entry-points."superset.db_engine_specs"]
+qod = "qod_superset.engine_spec:QoDEngineSpec"

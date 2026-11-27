@@ -1,0 +1,305 @@
+# LLM gateway analytics on DuckLake: the whole demo in one Compose project.
+# Every tunable has a default here; .env.example lists them. Credentials are demo-only.
+name: llm-gateway-ducklake
+
+x-qod-client: &qod-client
+  QOD_HOST: qod
+  QOD_MANAGER_URL: http://qod:20900
+  DEMO_CREDENTIALS: /demo/credentials.json
+  QOD_ADMIN_USERNAME: ${QOD_ADMIN_USERNAME:-admin}
+  QOD_ADMIN_PASSWORD: ${QOD_ADMIN_PASSWORD:-demo-admin-password}
+  QOD_OPS_PASSWORD: ${QOD_OPS_PASSWORD:-demo-ops-password}
+  QOD_ANALYST_PASSWORD: ${QOD_ANALYST_PASSWORD:-demo-analyst-password}
+  QOD_SUPPORT_LEAD_PASSWORD: ${QOD_SUPPORT_LEAD_PASSWORD:-demo-support-lead-password}
+  QOD_AGENT_PASSWORD: ${QOD_AGENT_PASSWORD:-demo-agent-password}
+  QOD_SVC_SINK_PASSWORD: ${QOD_SVC_SINK_PASSWORD:-demo-svc-sink-password}
+  QOD_SVC_STARFLOW_PASSWORD: ${QOD_SVC_STARFLOW_PASSWORD:-demo-svc-starflow-password}
+
+services:
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-16.16}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-demo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-demo-postgres-password}
+      POSTGRES_DB: qod
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./config/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d qod"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:${SEAWEEDFS_VERSION:-4.54}
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json",
+              "-master.volumeSizeLimitMB=256", "-volume.max=100"]
+    volumes:
+      - seaweedfs-data:/data
+      - ./config/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+      - ./config/seaweedfs/security.toml:/etc/seaweedfs/security.toml:ro
+    ports:
+      # The filer's web file browser (the lake's Parquet files), on this machine only, read-only
+      # for any client without the signing key (config/seaweedfs/security.toml).
+      - "127.0.0.1:${SEAWEEDFS_FILER_PORT:-8888}:8888"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status || exit 1"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  # DuckLake's HeadBucket fails on a missing bucket: create it once.
+  seaweedfs-init:
+    image: chrislusf/seaweedfs:${SEAWEEDFS_VERSION:-4.54}
+    depends_on:
+      seaweedfs: { condition: service_healthy }
+    entrypoint:
+      - sh
+      - -c
+      - |
+        for i in $$(seq 1 30); do
+          if echo 's3.bucket.list' | weed shell -master=seaweedfs:9333 2>/dev/null | grep -qw ducklake; then echo 'bucket ducklake exists'; exit 0; fi
+          echo 's3.bucket.create -name ducklake' | weed shell -master=seaweedfs:9333 && exit 0
+          sleep 2
+        done
+        exit 1
+    restart: "no"
+
+  qod:
+    image: starlakeai/quack-on-demand:${QOD_VERSION:-0.15.1}
+    depends_on:
+      postgres: { condition: service_healthy }
+      seaweedfs-init: { condition: service_completed_successfully }
+    environment:
+      QOD_PG_HOST: postgres
+      QOD_PG_PORT: "5432"
+      QOD_PG_USER: ${POSTGRES_USER:-demo}
+      QOD_PG_PASSWORD: ${POSTGRES_PASSWORD:-demo-postgres-password}
+      QOD_PG_DBNAME: qod
+      QOD_ADMIN_USERNAME: ${QOD_ADMIN_USERNAME:-admin}
+      QOD_ADMIN_PASSWORD: ${QOD_ADMIN_PASSWORD:-demo-admin-password}
+      # Bearer tokens on Flight SQL, signed with this shared secret (HS256): Superset uses them to
+      # query as the signed-in user's QoD principal. Demo-only value; at least 32 characters.
+      JWT_SECRET_KEY: ${QOD_JWT_SECRET:-demo-only-jwt-secret-change-me-0123456789abcdef}
+      # TLS is off inside Compose; see docs/guide/production.md.
+      PROXY_TLS_ENABLED: "false"
+      QOD_DUCKLAKE_DATA_PATH: s3://ducklake/data
+      QOD_S3_ENDPOINT: http://seaweedfs:8333
+      QOD_S3_ACCESS_KEY_ID: demo-access-key
+      QOD_S3_SECRET_ACCESS_KEY: demo-secret-key
+      QOD_S3_USE_SSL: "false"
+      QOD_S3_URL_STYLE: path
+      QOD_S3_REGION: us-east-1
+    volumes:
+      - qod-state:/app/state
+    ports:
+      # Published on this machine only: the demo's credentials are public defaults.
+      - "127.0.0.1:${QOD_MANAGER_PORT:-20900}:20900"
+      - "127.0.0.1:${QOD_FLIGHT_PORT:-31338}:31338"
+      - "127.0.0.1:${QOD_QUACK_PORT:-9494}:9494"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/20900 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q 200"]
+      interval: 3s
+      timeout: 5s
+      retries: 100
+      start_period: 20s
+
+  # One-shot: tenant, database, pool, schemas, principals, grants, row policies, agent token.
+  bootstrap:
+    build: { context: ., dockerfile: images/tools/Dockerfile }
+    image: llm-gateway-ducklake/tools:1.0.0
+    command: ["python", "-m", "bootstrap.qod"]
+    depends_on:
+      qod: { condition: service_healthy }
+    environment:
+      <<: *qod-client
+    volumes:
+      - ./.demo:/demo
+    restart: "no"
+
+  # One-shot: 30 days of history into telemetry.llm_requests and the reference tables (skips what exists).
+  seed:
+    image: llm-gateway-ducklake/tools:1.0.0
+    command: ["python", "-m", "seed.generate"]
+    depends_on:
+      bootstrap: { condition: service_completed_successfully }
+    environment:
+      <<: *qod-client
+    restart: "no"
+
+  # The gateway: LiteLLM proxy with mock models and the DuckLake sink writing through QoD.
+  litellm:
+    build: { context: ., dockerfile: images/litellm/Dockerfile }
+    image: llm-gateway-ducklake/litellm:1.0.0
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      bootstrap: { condition: service_completed_successfully }
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-demo-master-key}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-demo}:${POSTGRES_PASSWORD:-demo-postgres-password}@postgres:5432/litellm
+      # Use the price table shipped with the pinned litellm instead of fetching one at startup.
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # litellm-ducklake-sink: write every request to DuckLake through QoD's Flight SQL edge.
+      DUCKLAKE_SINK_ENDPOINT: grpc://qod:31338
+      DUCKLAKE_SINK_USERNAME: svc_sink
+      DUCKLAKE_SINK_PASSWORD: ${QOD_SVC_SINK_PASSWORD:-demo-svc-sink-password}
+      DUCKLAKE_SINK_TENANT: acme
+      DUCKLAKE_SINK_POOL: bi
+      DUCKLAKE_SINK_SCHEMA_NAME: telemetry
+      DUCKLAKE_SINK_BATCH_INTERVAL: "5"
+    volumes:
+      - ${LITELLM_CONFIG:-./config/litellm/config.yaml}:/app/config.yaml:ro
+    ports:
+      - "127.0.0.1:${LITELLM_PORT:-4000}:4000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=4)"]
+      interval: 5s
+      timeout: 6s
+      retries: 60
+      start_period: 20s
+
+  # One-shot: LiteLLM teams (data, support, product) and two virtual keys per team.
+  litellm-bootstrap:
+    image: llm-gateway-ducklake/tools:1.0.0
+    command: ["python", "-m", "bootstrap.litellm"]
+    depends_on:
+      litellm: { condition: service_healthy }
+    environment:
+      LITELLM_URL: http://litellm:4000
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-demo-master-key}
+    restart: "no"
+
+  # Live requests through the gateway: a burst at startup, then one every TRAFFIC_INTERVAL_SEC.
+  traffic:
+    image: llm-gateway-ducklake/tools:1.0.0
+    command: ["python", "-m", "traffic.run"]
+    # TRAFFIC_ENABLED=0 in .env keeps the generator off at every `up`; see docs/guide/real-keys-and-agents.md.
+    deploy:
+      replicas: ${TRAFFIC_ENABLED:-1}
+    depends_on:
+      litellm-bootstrap: { condition: service_completed_successfully }
+    environment:
+      LITELLM_URL: http://litellm:4000
+      TRAFFIC_INTERVAL_SEC: ${TRAFFIC_INTERVAL_SEC:-10}
+    restart: unless-stopped
+
+  # Starflow: rebuilds analytics.daily_team_spend, budget_burn and cost_anomalies every
+  # STARFLOW_INTERVAL_SEC seconds, through QoD as svc_starflow (no orchestrator).
+  starflow:
+    image: starlakeai/starlake:${STARFLOW_VERSION:-1.9.1}
+    entrypoint: ["/project-src/run.sh"]
+    working_dir: /project-src
+    depends_on:
+      seed: { condition: service_completed_successfully }
+    environment:
+      QOD_USER: svc_starflow
+      QOD_PASSWORD: ${QOD_SVC_STARFLOW_PASSWORD:-demo-svc-starflow-password}
+      # The bootstrap creates the schemas; svc_starflow holds grants on its three tables only.
+      SL_CREATE_SCHEMA_IF_NOT_EXISTS: "false"
+      STARFLOW_INTERVAL_SEC: ${STARFLOW_INTERVAL_SEC:-120}
+    volumes:
+      # read-only: run.sh copies the project to /tmp for each cycle, so Starflow never writes here
+      - ./starflow:/project-src:ro
+    healthcheck:
+      # unhealthy when no cycle has succeeded for 3 x STARFLOW_INTERVAL_SEC
+      test: ["CMD", "/project-src/run.sh", "health"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 30s
+    restart: unless-stopped
+
+  # Optional: Starflow's web UI on this project, at http://localhost:9900 (login admin@localhost.local / admin).
+  # Not started by default: docker compose --profile ui up -d starflow-ui
+  starflow-ui:
+    image: starlakeai/starlake:${STARFLOW_VERSION:-1.9.1}
+    profiles: [ui]
+    depends_on:
+      seed: { condition: service_completed_successfully }
+    # The UI registers the projects found under /app/external_projects and writes into them:
+    # it gets a copy of the read-only project, refreshed at each start.
+    entrypoint:
+      - sh
+      - -c
+      - mkdir -p /app/external_projects/gateway && cp -r /project-src/. /app/external_projects/gateway/ && exec /app/starlake.sh serve
+    environment:
+      QOD_USER: svc_starflow
+      QOD_PASSWORD: ${QOD_SVC_STARFLOW_PASSWORD:-demo-svc-starflow-password}
+      SL_CREATE_SCHEMA_IF_NOT_EXISTS: "false"
+      # the Arrow Flight JDBC driver allocates memory through sun.misc.Unsafe, off by default on Java 25
+      JAVA_OPTS: --sun-misc-unsafe-memory-access=allow
+    ports:
+      - "127.0.0.1:${STARFLOW_UI_PORT:-9900}:9900"
+    volumes:
+      - ./starflow:/project-src:ro
+
+  # Superset with the qod dialect; metadata on the shared Postgres. Demo login admin / admin.
+  superset:
+    build: { context: ., dockerfile: images/superset/Dockerfile }
+    image: llm-gateway-ducklake/superset:1.0.0
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      SUPERSET_DATABASE_URI: postgresql+psycopg2://${POSTGRES_USER:-demo}:${POSTGRES_PASSWORD:-demo-postgres-password}@postgres:5432/superset
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:-demo-only-superset-secret-key-change-me}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-admin}
+      # Superset user -> QoD principal. Superset signs a short-lived token for that principal with
+      # the secret QoD also holds; QoD applies the principal's grants and row policies.
+      QOD_SUPERSET_PRINCIPALS: admin:analyst,support_lead:support_lead,ops:ops
+      QOD_JWT_SECRET: ${QOD_JWT_SECRET:-demo-only-jwt-secret-change-me-0123456789abcdef}
+      # Registered without a connection test: the branch exists only once the agent creates it.
+      QOD_BRANCH_PREVIEW_URI: qod://qod:31338?tenant=acme&pool=bi&branch=agent-attribution-fix
+    command:
+      - sh
+      - -c
+      - |
+        superset db upgrade &&
+        (superset fab list-users | grep -q "username:admin" ||
+         superset fab create-admin --username admin --firstname Demo --lastname Admin --email admin@acme.example --password "$$SUPERSET_ADMIN_PASSWORD") &&
+        superset init &&
+        superset set-database-uri --database_name "QoD (branch preview)" --uri "$$QOD_BRANCH_PREVIEW_URI" &&
+        exec gunicorn --bind 0.0.0.0:8088 --workers 2 --worker-class gthread --threads 8 --timeout 120 "superset.app:create_app()"
+    ports:
+      - "127.0.0.1:${SUPERSET_PORT:-8088}:8088"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health', timeout=4)"]
+      interval: 5s
+      timeout: 6s
+      retries: 120
+      start_period: 30s
+
+  # One-shot: Superset users and dashboard roles, the QoD connections (main, branch preview) and dashboards.
+  superset-init:
+    image: llm-gateway-ducklake/tools:1.0.0
+    command: ["python", "-m", "bootstrap.superset"]
+    depends_on:
+      superset: { condition: service_healthy }
+      starflow: { condition: service_healthy }
+    environment:
+      <<: *qod-client
+      SUPERSET_URL: http://superset:8088
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-admin}
+      SUPERSET_SUPPORT_LEAD_PASSWORD: ${SUPERSET_SUPPORT_LEAD_PASSWORD:-support-lead}
+      SUPERSET_OPS_PASSWORD: ${SUPERSET_OPS_PASSWORD:-ops}
+    restart: "no"
+
+  # The scripted agent: `docker compose run --rm agent replay` (or `reset`). Not started by `up`.
+  agent:
+    image: llm-gateway-ducklake/tools:1.0.0
+    profiles: ["agent"]
+    entrypoint: ["python", "-m", "agent"]
+    command: ["replay"]
+    environment:
+      <<: *qod-client
+    volumes:
+      - ./.demo:/demo:ro
+    restart: "no"
+
+volumes:
+  postgres-data:
+  seaweedfs-data:
+  qod-state:

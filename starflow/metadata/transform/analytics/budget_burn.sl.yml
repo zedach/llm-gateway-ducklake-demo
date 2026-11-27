@@ -1,0 +1,9 @@
+version: 1
+task:
+  name: "budget_burn"
+  domain: "analytics"
+  table: "budget_burn"
+  tags: ["modeled"]
+  writeStrategy:
+    # On an existing table: TRUNCATE then INSERT, so grants and row policies stay in place.
+    type: "OVERWRITE"
