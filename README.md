@@ -1,8 +1,14 @@
 # LLM gateway analytics on DuckLake
 
+[![CI](https://github.com/zedach/llm-gateway-ducklake-demo/actions/workflows/smoke.yml/badge.svg)](https://github.com/zedach/llm-gateway-ducklake-demo/actions/workflows/smoke.yml) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) [![Quack on Demand 0.15.1](https://img.shields.io/badge/Quack_on_Demand-0.15.1-orange)](https://github.com/starlake-ai/qod) [![DuckDB 2.0](https://img.shields.io/badge/DuckDB-2.0-yellow)](https://duckdb.org)
+
 A runnable demo of a governed analytics path for an enterprise LLM gateway: every request that goes through LiteLLM lands in DuckLake through Quack on Demand (QoD), Starflow turns the raw telemetry into modeled tables, and Superset reads them over Arrow Flight SQL. QoD enforces row-level security, author stamping and branches on the server, for people, BI, the transforms and an AI agent alike.
 
 Inspired by the Starlake blog post [LiteLLM telemetry in DuckLake, without an export pipeline](https://docs.starlake.ai/blog/litellm-ducklake-sink); built with three open source Starlake projects: litellm-ducklake-sink, Quack on Demand and Starflow.
+
+![The LLM gateway dashboard in Superset, signed in as support_lead: spend, budget, requests and tokens of the support team only](docs/screenshots/dashboard-support-lead.png)
+
+Signed in as `support_lead`, Superset shows the support team only: QoD filters the rows on the server, whatever the client.
 
 ![The demo's architecture: a traffic generator calls LiteLLM, whose sink writes to Quack on Demand alongside a 30-day seed; QoD stores the data in DuckLake and serves it to Starflow, Superset, a marimo notebook and a scripted agent](docs/diagrams/architecture.svg)
 
