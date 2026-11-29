@@ -6,7 +6,7 @@ A runnable demo of a governed analytics path for an enterprise LLM gateway: ever
 
 ## Components
 
-![The demo's architecture: a traffic generator calls LiteLLM, whose sink writes to Quack on Demand alongside a 30-day seed; QoD stores the data in DuckLake and serves it to Starflow, Superset, a marimo notebook and a scripted agent](../diagrams/architecture.svg)
+![The demo's architecture: the clients of Quack on Demand on the left, grouped by what they do (LiteLLM and the seed write; Starflow and the scripted agent read and write; Superset and the marimo notebook read), QoD in the middle with its Flight SQL, Quack, MCP and REST entry points and its grants, row policies and author stamping, and DuckLake on the right, with a Postgres catalog and SeaweedFS S3 for the Parquet files](../diagrams/architecture.svg)
 
 The arrows follow the data. The traffic generator sends OpenAI-style requests to LiteLLM with each team's virtual key, and LiteLLM's sink, `litellm-ducklake-sink`, writes them to QoD. QoD listens on Flight SQL (`:31338`) and Quack (`:9494`), where it applies grants, row policies and author stamping, and on MCP and REST (`:20900`), which serve branches and tokens. Every client connects as a named principal:
 

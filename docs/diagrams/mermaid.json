@@ -1,6 +1,0 @@
-{
-  "htmlLabels": false,
-  "fontFamily": "arial, sans-serif",
-  "themeVariables": {"fontFamily": "arial, sans-serif"},
-  "flowchart": {"htmlLabels": false, "useMaxWidth": false, "nodeSpacing": 30, "rankSpacing": 40}
-}

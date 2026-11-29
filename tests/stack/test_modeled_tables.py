@@ -59,6 +59,9 @@ def test_cycle_after_restart(stack):
 
 def test_health_fails_without_a_recent_cycle():
     """The health check reads unhealthy when no cycle has succeeded for 3 x the interval."""
+    # Right after a (re)start, run.sh deletes the marker and the loop's first cycle has not
+    # finished yet, so the check reads unhealthy: run a cycle first instead of relying on the loop.
+    run_cycle()
     assert compose("exec", "-T", "starflow", "/project-src/run.sh", "health").returncode == 0
     old = compose("exec", "-T", "starflow", "sh", "-c",
                   "touch -d '@0' /tmp/starflow-cycle-ok && /project-src/run.sh health")

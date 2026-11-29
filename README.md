@@ -10,7 +10,7 @@ Inspired by the Starlake blog post [LiteLLM telemetry in DuckLake, without an ex
 
 Signed in as `support_lead`, Superset shows the support team only: QoD filters the rows on the server, whatever the client.
 
-![The demo's architecture: a traffic generator calls LiteLLM, whose sink writes to Quack on Demand alongside a 30-day seed; QoD stores the data in DuckLake and serves it to Starflow, Superset, a marimo notebook and a scripted agent](docs/diagrams/architecture.svg)
+![The demo's architecture: the clients of Quack on Demand on the left, grouped by what they do (LiteLLM and the seed write; Starflow and the scripted agent read and write; Superset and the marimo notebook read), QoD in the middle with its Flight SQL, Quack, MCP and REST entry points and its grants, row policies and author stamping, and DuckLake on the right, with a Postgres catalog and SeaweedFS S3 for the Parquet files](docs/diagrams/architecture.svg)
 
 The arrows follow the data. Ports, principals, services and the design choices: [Architecture](docs/guide/architecture.md).
 
