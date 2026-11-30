@@ -29,12 +29,16 @@ When you are done, empty the keys in `.env`, put `LITELLM_CONFIG` and `TRAFFIC_E
 
 ## A real agent
 
-The scripted agent replays MCP calls; a real agent can make them. With Claude Code, for example, after `docker compose run --rm agent reset`:
+The scripted agent replays MCP calls; a real agent makes them itself. Give it its own personal access token, minted with the QoD CLI as the `agent` principal and branch-only, like the scripted agent's. Example with Claude Code, after `docker compose run --rm agent reset`:
 
 ```bash
-PAT=$(python3 -c 'import json; print(json.load(open(".demo/credentials.json"))["agent"]["pat"])')
+alias qod='uvx qod@0.15.1'   # the QoD CLI at the demo's version; or pip install qod==0.15.1
+echo demo-agent-password | qod login --url http://localhost:20900 --username agent --tenant acme --password-stdin
+PAT=$(qod --json auth pat create --name claude-code --branch-only | jq -r .token)
 claude mcp add --transport http qod http://localhost:20900/mcp --header "Authorization: Bearer $PAT"
 ```
+
+`demo-agent-password` is the demo default (`QOD_AGENT_PASSWORD` in `.env`). `qod login` keeps the session in `~/.qod/config.toml`. The token is printed once. `--branch-only` keeps the agent off the live database. The other scope flags (databases, pools, tools, a read-only ceiling, row and time limits) are described in [Authentication](https://docs.starlake.ai/qod/connecting/mcp#authentication) in the QoD docs. To revoke it: `qod auth pat list`, then `qod auth pat revoke --id <id>`.
 
 Then, in a session with your own model access, send these prompts one at a time. They are the prompts of the screenshots in [An agent writes on a branch](agent-on-a-branch.md).
 
