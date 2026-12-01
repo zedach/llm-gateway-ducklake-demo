@@ -6,7 +6,7 @@ Every client in the demo reaches the data through QoD, each as a named principal
 
 | Client | Door | Authenticates as |
 |---|---|---|
-| Superset dashboards | Arrow Flight SQL, through `flightsql-dbapi` (a fork) and the `qod` dialect | the signed-in Superset user's QoD principal (short-lived token) |
+| Superset dashboards | Arrow Flight SQL, through `flightsql-dbapi` and the `qod` dialect | the signed-in Superset user's QoD principal (short-lived token) |
 | The notebook | Arrow Flight SQL through ADBC (`adbc-driver-flightsql`) | a principal's user and password |
 | The notebook | DuckDB's Quack protocol through ADBC (`adbc-driver-quack`) | the same, as QoD's Quack token |
 | The agent | QoD's MCP server | its branch-only personal access token |

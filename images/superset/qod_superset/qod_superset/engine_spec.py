@@ -6,4 +6,4 @@ class QoDEngineSpec(DuckDBEngineSpec):
     engine = "qod"
     engine_name = "Quack on Demand (Flight SQL)"
     default_driver = "flightsql"
-    sqlalchemy_uri_placeholder = "qod://user:password@host:31338?tenant=acme&pool=bi"
+    sqlalchemy_uri_placeholder = "qod://host:31338?tenant=acme&pool=bi"

@@ -2,7 +2,7 @@
   "description": "One dashboard definition; bootstrap/superset.py builds it for the main QoD connection and for the branch preview. Every dataset is virtual SQL with three-part names. Superset users reach QoD as their mapped QoD principal, so the same dashboard shows each user the rows QoD allows.",
   "datasets": {
     "budget_burn_this_month": {
-      "sql": "SELECT team_id, budget_usd, spend_mtd, projected_month_end, projected_overrun_day, days_elapsed, days_in_month, month FROM acme_gateway.analytics.budget_burn WHERE month = date_trunc('month', current_date)::DATE"
+      "sql": "SELECT CASE WHEN budget_month < month THEN team_id || ' (' || monthname(budget_month) || ' budget)' ELSE team_id END AS team_id, budget_usd, spend_mtd, projected_month_end, projected_overrun_day, days_elapsed, days_in_month, month, budget_month FROM acme_gateway.analytics.budget_burn WHERE month = date_trunc('month', current_date)::DATE"
     },
     "daily_team_spend": {
       "sql": "SELECT request_day, team_id, model_group, provider, requests, prompt_tokens, completion_tokens, prompt_tokens + completion_tokens AS tokens, spend, errors, p95_latency_ms, live_requests FROM acme_gateway.analytics.daily_team_spend",
@@ -11,8 +11,9 @@
     "cost_anomalies": {
       "sql": "SELECT request_day, api_key_alias, team_id, spend, baseline_avg, ratio FROM acme_gateway.analytics.cost_anomalies"
     },
-    "spend_by_key_this_month": {
-      "sql": "SELECT r.request_day, r.api_key_alias, coalesce(r.team_id, m.team_id, 'unattributed') AS team_id, r.model_group, r.spend FROM acme_gateway.telemetry.llm_requests r LEFT JOIN acme_gateway.analytics.key_team_map m ON r.api_key_alias = m.api_key_alias WHERE r.request_day >= date_trunc('month', current_date)::DATE",
+    "spend_by_key_last_30_days": {
+      "renamed_from": "spend_by_key_this_month",
+      "sql": "SELECT r.request_day, r.api_key_alias, coalesce(r.team_id, m.team_id, 'unattributed') AS team_id, r.model_group, r.spend FROM acme_gateway.telemetry.llm_requests r LEFT JOIN acme_gateway.analytics.key_team_map m ON r.api_key_alias = m.api_key_alias WHERE r.request_day >= current_date - 30",
       "comment": "Reads the raw table and the key-to-team map directly, so a branch preview reflects a map change without a Starflow run."
     },
     "requests_by_source": {
@@ -45,8 +46,9 @@
     },
     {
       "key": "spend_by_team",
-      "name": "Spend by team this month, including unattributed",
-      "dataset": "spend_by_key_this_month",
+      "name": "Spend by team, last 30 days, including unattributed",
+      "renamed_from": "Spend by team this month, including unattributed",
+      "dataset": "spend_by_key_last_30_days",
       "viz_type": "echarts_timeseries_bar",
       "x_axis": "team_id",
       "metrics": [
@@ -128,7 +130,8 @@
         "p95 latency, ms (daily p95, request-weighted)": ",.0f",
         "Requests": ",d"
       },
-      "height": 30
+      "height": 30,
+      "where": "request_day >= current_date - 30"
     },
     {
       "key": "anomalies",
@@ -165,8 +168,9 @@
     },
     {
       "key": "top_keys",
-      "name": "Top 10 API keys by cost this month",
-      "dataset": "spend_by_key_this_month",
+      "name": "Top 10 API keys by cost, last 30 days",
+      "renamed_from": "Top 10 API keys by cost this month",
+      "dataset": "spend_by_key_last_30_days",
       "viz_type": "table",
       "groupby": [
         "api_key_alias",

@@ -100,7 +100,7 @@ def test_every_chart_returns_rows(superset, stack):
 
 
 def test_admin_sees_all_teams(superset):
-    rows = chart_data(superset, chart_by_prefix(superset, MAIN, "Spend by team this month"))
+    rows = chart_data(superset, chart_by_prefix(superset, MAIN, "Spend by team, last 30 days"))
     assert {"data", "support", "product", "unattributed"} <= teams_in(rows)
 
 
@@ -120,7 +120,7 @@ def test_support_lead_sees_only_support(lead, superset, stack):
 
 def test_no_cross_user_cache(superset, lead):
     dash = dashboards(superset)[MAIN]
-    chart = chart_by_prefix(superset, MAIN, "Spend by team this month")
+    chart = chart_by_prefix(superset, MAIN, "Spend by team, last 30 days")
     assert len(teams_in(dashboard_chart_data(superset, chart, dash))) > 1
     assert teams_in(dashboard_chart_data(lead, chart, dash)) == {"support"}
     assert len(teams_in(dashboard_chart_data(superset, chart, dash))) > 1
@@ -128,7 +128,7 @@ def test_no_cross_user_cache(superset, lead):
 
 def test_support_lead_cannot_open_the_branch_preview(lead, superset):
     assert PREVIEW not in dashboards(lead)
-    preview, chart = dashboards(superset)[PREVIEW], chart_by_prefix(superset, PREVIEW, "Spend by team this month")
+    preview, chart = dashboards(superset)[PREVIEW], chart_by_prefix(superset, PREVIEW, "Spend by team, last 30 days")
     assert lead.get(f"/api/v1/chart/{chart}/data/").status_code in (403, 404)
     qc = json.loads(superset.get(f"/api/v1/chart/{chart}").json()["result"]["query_context"])
     qc["form_data"].update({"dashboardId": preview, "slice_id": chart})
@@ -147,7 +147,7 @@ def test_live_vs_seed_chart_separates_sources(superset):
 def test_superset_init_idempotent(superset):
     result = compose("run", "--rm", "superset-init")
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
-    assert "created" not in result.stdout and "removed" not in result.stdout, result.stdout
+    assert not [w for w in ("created", "updated", "removed") if w in result.stdout], result.stdout
     assert len([t for t in dashboards(superset) if t in TITLES]) == 2
 
 

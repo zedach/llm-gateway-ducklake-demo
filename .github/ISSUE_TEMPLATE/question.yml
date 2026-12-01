@@ -1,0 +1,17 @@
+name: Question
+description: Ask how something in the demo works.
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: Say what you are trying to do, and link the README or guide page you read.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Demo version or commit
+    validations:
+      required: false

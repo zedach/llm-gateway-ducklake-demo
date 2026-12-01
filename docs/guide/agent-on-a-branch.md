@@ -2,7 +2,7 @@
 
 This chapter follows an AI agent that fixes a reference table through QoD's MCP endpoint, in six steps: where its write goes, what it may do, and who decides that the change counts. You need the stack running ([Run it](run-and-explore.md)); the scripted replay at the end needs no model and no key.
 
-Some API keys were created before they were assigned to a team, so their spend shows as unattributed. `analytics.people` gives each key owner's team. The agent is asked to attribute that spend.
+Some API keys were created before they were assigned to a team, so their spend shows as unattributed. `analytics.people` gives each key owner's team. `ops` asks the agent to attribute that spend.
 
 The chat screenshots come from one Claude Code session connected to QoD's MCP endpoint with the agent's token (setup and prompts in [A real agent](real-keys-and-agents.md#a-real-agent)). Each shows the prompt and the agent's answer.
 
@@ -10,7 +10,7 @@ The chat screenshots come from one Claude Code session connected to QoD's MCP en
 
 ![Claude Code, turn 1: the agent lists the API keys that have spend and no team](../screenshots/agent-chat-1.png)
 
-Two keys, `legacy-1` and `legacy-2`, have spend in `telemetry.llm_requests` and no team in `analytics.key_team_map`. Their spend is the unattributed bar of the dashboard. The agent can read the tables its role grants with the MCP discovery tools (`list_databases`, `list_tables`, `describe_table`, `table_history`, `list_snapshots`); a plain tenant member such as `agent` can call them on QoD 0.15.1. The reply leaves out storage paths.
+Two keys, `legacy-1` and `legacy-2`, have spend in `telemetry.llm_requests` and no team in `analytics.key_team_map`. Their spend is the unattributed bar of the dashboard's spend by team over the last 30 days. The agent can read the tables its role grants with the MCP discovery tools (`list_databases`, `list_tables`, `describe_table`, `table_history`, `list_snapshots`); a plain tenant member such as `agent` can call them on QoD 0.15.1 (not re-checked on 0.15.3, which the demo now runs). The reply leaves out storage paths.
 
 ## 2. It fixes the map on a branch; its write on main is refused
 
@@ -26,7 +26,9 @@ The agent's token is branch-only. Asked to apply the same fix on main, its `UPDA
 
 ![The branch preview dashboard, signed in as ops, after the agent's fix](../screenshots/dashboard-branch-preview.png)
 
-`ops` sets `legacy-2` to `data` on main. The **LLM gateway (branch preview)** dashboard reads the branch, where the unattributed bar is gone and `legacy-1` is under support, while **LLM gateway** still shows main.
+In the story, `legacy-2` belongs to Ben, who has moved to the data team while `analytics.people` still says `product`. This is narration: nothing in the demo detects the move. `ops` sets `legacy-2` to `data` on main. The **LLM gateway (branch preview)** dashboard reads the branch, where the unattributed bar is gone and `legacy-1` is under support, while **LLM gateway** still shows main.
+
+The preview is the same dashboard template on a second connection to the branch. Two of its charts, **Spend by team, last 30 days, including unattributed** and **Top 10 API keys by cost, last 30 days**, join the raw requests to `key_team_map` when queried, so they show the fix. The others do not move. The budget, requests, tokens, latency and anomaly charts read modeled tables that Starflow writes on main only, so the branch holds them as they were when it was made. **Rows per day** does not use the map. The preview shows the branch, so `legacy-2` stays `product` there although the merge will leave it on `data`.
 
 ## 4. The agent proposes the merge
 
@@ -67,6 +69,17 @@ PASS  9 main after the merge
       {'legacy-1': 'support', 'legacy-2': 'data'}; time travel to snapshot 142: {'legacy-1': None, 'legacy-2': 'data'}; ledger: snapshot 143 author tenant:acme/user:ops, message 'merge branch agent-attribution-fix [mg-ce25dc1bc6cd4539a474871c6ca648d3] proposed by agent'
 ```
 
+## What changes on main after the merge
+
+| Charts of **LLM gateway** | After the merge | As `support_lead` |
+|---|---|---|
+| Spend by team, Top 10 API keys (both over the last 30 days) | on reload: no unattributed spend, `legacy-1` under `support`, `legacy-2` under `data` | still without `legacy-1` |
+| Spend vs budget | after Starflow's next run: `support` and `data` count the two keys. The chart is monthly: on the 1st (UTC), only its projection does | includes `legacy-1`, with the same monthly limit |
+| Requests, tokens, latency and errors by model | requests, tokens and error rate over all teams do not change; p95 latency, an average of per-team daily values, can shift | include `legacy-1` after Starflow's next run |
+| Cost anomalies (neither key has one), Rows per day | no change | no change |
+
+The merge changes `key_team_map` only. The rows in `telemetry.llm_requests` keep the gateway's empty `team_id`, and on that raw table the row policy of `support_lead` filters on this column (see [Known limits](known-limits.md)).
+
 ## Reproduce it: the scripted replay
 
 ```bash
@@ -105,6 +118,8 @@ PASS  8 ops: merge
 PASS  9 main after the merge
       {'legacy-1': 'support', 'legacy-2': 'data'}; time travel to snapshot 142: {'legacy-1': None, 'legacy-2': 'data'}; ledger: snapshot 143 author tenant:acme/user:ops, message 'merge branch agent-attribution-fix [mg-ce25dc1bc6cd4539a474871c6ca648d3] proposed by agent'
 ```
+
+To stop between steps, call `replay(first, last)` as the [README](../../README.md#replay-the-story) does: steps 1 to 3 leave a branch to preview, steps 4 to 7 leave an open proposal to merge by hand.
 
 The branch preview dashboard reads the branch through the connection header `branch=agent-attribution-fix`. Sign in as `ops` (or `admin`) to open it. It shows errors when no branch exists: before the scenario, and after a merge tears the branch down. Its screenshot above was taken after replay step 3.
 

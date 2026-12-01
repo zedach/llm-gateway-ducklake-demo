@@ -23,9 +23,13 @@ class Stack:
     def password(self, principal: str) -> str:
         return self.credentials[principal]["password"]
 
-    def sql(self, principal: str, query: str, branch: str | None = None) -> list[tuple]:
+    def sql(self, principal: str, query: str, branch: str | None = None, retry_for: float = 120) -> list[tuple]:
+        """Run one statement. The traffic generator and the LiteLLM sink write to the stack all the
+        time, so a write can lose a commit race ("concurrent write conflict", nothing written): such
+        transient errors are retried for `retry_for` seconds, as the seed does. Refusals such as
+        "lacks grants" are not transient and raise at once."""
         with flight.connect(principal, self.password(principal), branch=branch) as conn:
-            return flight.query(conn, query)
+            return flight.query(conn, query, retry_for=retry_for)
 
     def mcp(self, principal: str = "agent") -> MCPClient:
         return MCPClient(self.credentials[principal]["pat"])

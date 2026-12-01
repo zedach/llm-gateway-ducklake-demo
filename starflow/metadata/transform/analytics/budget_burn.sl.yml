@@ -7,3 +7,6 @@ task:
   writeStrategy:
     # On an existing table: TRUNCATE then INSERT, so grants and row policies stay in place.
     type: "OVERWRITE"
+  # A table made before budget_month existed refuses the insert, after being truncated.
+  presql:
+    - "ALTER TABLE IF EXISTS analytics.budget_burn ADD COLUMN IF NOT EXISTS budget_month DATE"

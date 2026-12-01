@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/zedach/llm-gateway-ducklake-demo/security/advisories/new
+    about: Report it privately, never in a public issue. See SECURITY.md.
+  - name: Problem in Quack on Demand
+    url: https://github.com/starlake-ai/qod/issues
+    about: Report problems in QoD itself there.
+  - name: Problem in Starflow
+    url: https://github.com/starlake-ai/starflow/issues
+    about: Report problems in Starflow itself there.
+  - name: Problem in litellm-ducklake-sink
+    url: https://github.com/starlake-ai/litellm-ducklake-sink/issues
+    about: Report problems in the LiteLLM sink there.

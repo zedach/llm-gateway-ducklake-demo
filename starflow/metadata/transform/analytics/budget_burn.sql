@@ -4,6 +4,9 @@
 -- The daily rate is the month's own (spend so far / days elapsed) from the 3rd of the month on;
 -- on the 1st and 2nd, with too little of the month to go on, it is the average daily spend of
 -- the 7 days before (0 when there are none).
+-- A team's budget is its latest one up to the month: the seed writes a month's budgets only when
+-- it runs, so a stack left running into a new month carries the previous amounts over until then.
+-- budget_month is the month the amount was written for: before `month` when it is carried over.
 WITH params AS (
     SELECT
         DATE '{{ref_date}}' AS ref_date,
@@ -29,11 +32,20 @@ last_week AS (
     WHERE r.request_day BETWEEN p.ref_date - 7 AND p.ref_date - 1
     GROUP BY 1
 ),
+budgets AS (
+    SELECT b.team_id, b.budget_usd, date_trunc('month', b.month)::DATE AS budget_month
+    FROM acme_gateway.analytics.team_budgets b
+    CROSS JOIN params p
+    WHERE date_trunc('month', b.month) <= p.month
+    -- the later date, then the higher amount, when a month holds more than one row
+    QUALIFY row_number() OVER (PARTITION BY b.team_id ORDER BY b.month DESC, b.budget_usd DESC) = 1
+),
 rated AS (
     SELECT
         p.month,
         b.team_id,
         b.budget_usd,
+        b.budget_month,
         coalesce(s.spend_mtd, 0)::DOUBLE AS spend_mtd,
         p.days_elapsed,
         p.days_in_month,
@@ -41,16 +53,16 @@ rated AS (
             WHEN p.days_elapsed >= 3 THEN coalesce(s.spend_mtd, 0) / p.days_elapsed
             ELSE coalesce(t.trailing_rate, 0)
         END::DOUBLE AS daily_rate
-    FROM acme_gateway.analytics.team_budgets b
+    FROM budgets b
     CROSS JOIN params p
     LEFT JOIN spend s ON s.team_id = b.team_id
     LEFT JOIN last_week t ON t.team_id = b.team_id
-    WHERE b.month = p.month
 )
 SELECT
     month,
     team_id,
     budget_usd,
+    budget_month,
     spend_mtd,
     days_elapsed,
     days_in_month,

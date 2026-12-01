@@ -67,7 +67,7 @@ services:
     restart: "no"
 
   qod:
-    image: starlakeai/quack-on-demand:${QOD_VERSION:-0.15.1}
+    image: starlakeai/quack-on-demand:${QOD_VERSION:-0.15.3}
     depends_on:
       postgres: { condition: service_healthy }
       seaweedfs-init: { condition: service_completed_successfully }
@@ -108,7 +108,9 @@ services:
   # One-shot: tenant, database, pool, schemas, principals, grants, row policies, agent token.
   bootstrap:
     build: { context: ., dockerfile: images/tools/Dockerfile }
-    image: llm-gateway-ducklake/tools:1.0.0
+    # Tagged with the QoD client pinned in images/tools/requirements.txt, so `up -d` builds a new
+    # client version. Change the tag on every service that uses this image.
+    image: llm-gateway-ducklake/tools:qod-0.15.3
     command: ["python", "-m", "bootstrap.qod"]
     depends_on:
       qod: { condition: service_healthy }
@@ -120,7 +122,7 @@ services:
 
   # One-shot: 30 days of history into telemetry.llm_requests and the reference tables (skips what exists).
   seed:
-    image: llm-gateway-ducklake/tools:1.0.0
+    image: llm-gateway-ducklake/tools:qod-0.15.3
     command: ["python", "-m", "seed.generate"]
     depends_on:
       bootstrap: { condition: service_completed_successfully }
@@ -164,7 +166,7 @@ services:
 
   # One-shot: LiteLLM teams (data, support, product) and two virtual keys per team.
   litellm-bootstrap:
-    image: llm-gateway-ducklake/tools:1.0.0
+    image: llm-gateway-ducklake/tools:qod-0.15.3
     command: ["python", "-m", "bootstrap.litellm"]
     depends_on:
       litellm: { condition: service_healthy }
@@ -175,7 +177,7 @@ services:
 
   # Live requests through the gateway: a burst at startup, then one every TRAFFIC_INTERVAL_SEC.
   traffic:
-    image: llm-gateway-ducklake/tools:1.0.0
+    image: llm-gateway-ducklake/tools:qod-0.15.3
     command: ["python", "-m", "traffic.run"]
     # TRAFFIC_ENABLED=0 in .env keeps the generator off at every `up`; see docs/guide/real-keys-and-agents.md.
     deploy:
@@ -240,7 +242,7 @@ services:
   # Superset with the qod dialect; metadata on the shared Postgres. Demo login admin / admin.
   superset:
     build: { context: ., dockerfile: images/superset/Dockerfile }
-    image: llm-gateway-ducklake/superset:1.0.0
+    image: llm-gateway-ducklake/superset:1.0.2
     depends_on:
       postgres: { condition: service_healthy }
     environment:
@@ -274,7 +276,7 @@ services:
 
   # One-shot: Superset users and dashboard roles, the QoD connections (main, branch preview) and dashboards.
   superset-init:
-    image: llm-gateway-ducklake/tools:1.0.0
+    image: llm-gateway-ducklake/tools:qod-0.15.3
     command: ["python", "-m", "bootstrap.superset"]
     depends_on:
       superset: { condition: service_healthy }
@@ -285,11 +287,17 @@ services:
       SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-admin}
       SUPERSET_SUPPORT_LEAD_PASSWORD: ${SUPERSET_SUPPORT_LEAD_PASSWORD:-support-lead}
       SUPERSET_OPS_PASSWORD: ${SUPERSET_OPS_PASSWORD:-ops}
+    # The checkout's setup code, the package it imports and the dashboard template, over the copies in the image: the image tag
+    # names the QoD client only, so a plain `up -d` would not rebuild it after they change.
+    volumes:
+      - ./bootstrap:/app/bootstrap:ro
+      - ./gateway_demo:/app/gateway_demo:ro
+      - ./superset:/app/superset:ro
     restart: "no"
 
   # The scripted agent: `docker compose run --rm agent replay` (or `reset`). Not started by `up`.
   agent:
-    image: llm-gateway-ducklake/tools:1.0.0
+    image: llm-gateway-ducklake/tools:qod-0.15.3
     profiles: ["agent"]
     entrypoint: ["python", "-m", "agent"]
     command: ["replay"]

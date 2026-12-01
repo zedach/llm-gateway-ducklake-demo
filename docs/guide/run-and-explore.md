@@ -10,7 +10,7 @@ Requirements: Docker with Compose v2.20 or later (`docker compose wait` appeared
 docker compose up -d && docker compose wait superset-init
 ```
 
-The first run builds three images and downloads the others; later runs start in about two minutes. `docker compose wait` returns when the last setup step has finished, with its exit code. Running `docker compose up -d` again is safe: the setup steps add only what is missing, and the seed tops up its days.
+The first run builds three images and downloads the others; later runs start in about two minutes. `docker compose wait` returns when the last setup step has finished, with its exit code. Running `docker compose up -d` again is safe: the setup steps add what is missing, bring Superset's datasets and charts up to date with the dashboard template, and the seed tops up its days. After you update the repository, `docker compose up -d && docker compose wait superset-init` is enough for the dashboards: `superset-init` reads `bootstrap/`, `gateway_demo/` and `superset/` from your checkout. Keep the `wait`: `up -d` alone does not report a setup that failed.
 
 | What | Where | Login (demo only) |
 |---|---|---|
@@ -33,6 +33,8 @@ QoD principals, all in tenant `acme` (passwords in `.env.example`; the bootstrap
 
 To stop: `docker compose down` (keeps the data) or `docker compose down -v` (removes it; the next `up` seeds again).
 
+To move a stack that runs QoD 0.15.1 to 0.15.3, update the repository, remove the `QOD_VERSION=0.15.1` line from `.env` if there is one (it keeps the old version), and run `docker compose up -d`. The data stays. The recreated `qod` container restarts every node, as [QoD 0.15.3's release notes](https://github.com/starlake-ai/qod/blob/v0.15.3/CHANGELOG.md) require. The demo's tools image (`images/tools`, used by the setup steps, the traffic generator and the scripted agent) is tagged with its QoD Python client version, `qod-0.15.3`, so Compose builds it if your machine does not have that tag. The Superset image's tag changed too (`1.0.2`), so the same command builds it. If you set the `qod` alias of [A real agent](real-keys-and-agents.md#a-real-agent), change it to `uvx qod@0.15.3` too.
+
 Starflow's web UI is optional and not started by default. `docker compose --profile ui up -d starflow-ui` serves it on http://localhost:9900 (login `admin@localhost.local` / `admin`) with this repository's project: the three transforms, their SQL and settings, and a profile of each table read through QoD as `svc_starflow`. With it running, stop with `docker compose --profile ui down`, since a plain `down` leaves a profile service in place.
 
 Tests: `uv run pytest tests/unit` runs anywhere; `uv run pytest tests` also checks the running stack.
@@ -41,7 +43,7 @@ Tests: `uv run pytest tests/unit` runs anywhere; `uv run pytest tests` also chec
 
 Everyone opens the same dashboard, **LLM gateway**. Superset knows who is signed in; QoD decides which rows they get. Each Superset user is mapped to a QoD principal (`admin` to `analyst`, `support_lead` to `support_lead`, `ops` to `ops`), and Superset queries QoD as that principal. Superset itself holds no data permission and no row filter.
 
-**As `admin`.** Spend of the month against each team's budget with the month-end projection (support is projected over budget), spend by team including the unattributed share, requests and tokens per day by model, p95 latency and error rate by model, the top API keys by cost, the cost anomalies of yesterday and today, and, from the raw table, rows per day split into seeded history and live traffic. The live bar is today's: every request the traffic generator sends goes through LiteLLM, the sink, QoD and DuckLake, and shows up there within seconds.
+**As `admin`.** Spend of the month against each team's budget with the month-end projection (support is projected over budget), spend by team over the last 30 days including the unattributed share, requests and tokens per day by model, p95 latency and error rate by model, the top API keys by cost over the last 30 days, the cost anomalies of yesterday and today, and, from the raw table, rows per day split into seeded history and live traffic. The live bar is today's: every request the traffic generator sends goes through LiteLLM, the sink, QoD and DuckLake, and shows up there within seconds.
 
 ![The dashboard as admin](../screenshots/dashboard-admin.png)
 

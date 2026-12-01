@@ -1,4 +1,5 @@
-"""The Superset image's qod dialect: TLS certificates are verified unless the URL says otherwise."""
+"""The Superset image's qod dialect: token only, routing headers and the bearer token sent with it,
+TLS certificates verified unless the URL says otherwise."""
 import os
 import sys
 
@@ -30,7 +31,7 @@ def client_for(monkeypatch):
     RecordingFlightClient.instances.clear()
 
     def build(query: str):
-        dialect.QoDDialect().create_connect_args(make_url(f"qod://support_lead:secret@qod:31338?tenant=acme&pool=bi{query}"))
+        dialect.QoDDialect().create_connect_args(make_url(f"qod://qod:31338?tenant=acme&pool=bi&token=abc.def.ghi{query}"))
         return RecordingFlightClient.instances[-1]
     return build
 
@@ -51,11 +52,17 @@ def test_plain_grpc_without_tls(client_for):
     assert c.url == "grpc+tcp://qod:31338" and c.kwargs == {}
 
 
-def test_routing_headers_sent_on_the_handshake(client_for):
-    c = client_for("&branch=agent-attribution-fix")
-    user, password, options = c.auth
-    assert (user, password) == ("support_lead", "secret")
-    assert options is not None
+def test_branch_routing_header_sent_with_the_bearer_token(monkeypatch):
+    # the branch preview connection: qod://qod:31338?tenant=acme&pool=bi&branch=... with a token
+    monkeypatch.setattr(flight, "FlightClient", RecordingFlightClient)
+    RecordingFlightClient.instances.clear()
+    url = "qod://qod:31338?tenant=acme&pool=bi&branch=agent-attribution-fix&token=abc.def.ghi"
+    client = dialect.QoDDialect().create_connect_args(make_url(url))[0][0]
+    assert not hasattr(RecordingFlightClient.instances[-1], "auth"), "no Basic handshake with a token"
+    headers = client.headers
+    assert (b"branch", b"agent-attribution-fix") in headers
+    assert (b"tenant", b"acme") in headers and (b"pool", b"bi") in headers
+    assert (b"authorization", b"Bearer abc.def.ghi") in headers
 
 
 def test_bearer_token_instead_of_a_password(client_for, monkeypatch):
@@ -66,3 +73,10 @@ def test_bearer_token_instead_of_a_password(client_for, monkeypatch):
     assert not hasattr(RecordingFlightClient.instances[-1], "auth"), "no Basic handshake with a token"
     assert (b"authorization", b"Bearer abc.def.ghi") in client.headers
     assert (b"tenant", b"acme") in client.headers and (b"pool", b"bi") in client.headers
+
+
+@pytest.mark.parametrize("userinfo", ["", "ops:secret@"], ids=["nothing", "password"])
+def test_a_url_without_a_token_is_refused_with_the_reason(userinfo):
+    url = make_url(f"qod://{userinfo}qod:31338?tenant=acme&pool=bi")
+    with pytest.raises(ValueError, match="token"):
+        dialect.QoDDialect().create_connect_args(url)

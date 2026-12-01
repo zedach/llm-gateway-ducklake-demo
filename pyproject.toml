@@ -22,14 +22,13 @@ notebook = [
     "adbc-driver-quack==1.0.4; sys_platform != 'darwin' or platform_machine == 'arm64'",
 ]
 tools = [
-    "qod==0.15.1",
+    "qod==0.15.3",
 ]
 dev = [
     "pytest==9.2.0",
     "duckdb==2.0.0",
-    # the Superset image's dialect, imported by tests/unit/test_qod_dialect.py (same pins as images/superset);
-    # flightsql-dbapi from the fork that sends the headers on the handshake (upstream is archived)
-    "flightsql-dbapi @ https://github.com/zedach/flightsql-dbapi/archive/af228238bcbadcad48550c03605649a9434db201.tar.gz",
+    # the Superset image's dialect, imported by tests/unit/test_qod_dialect.py (same pins as images/superset)
+    "flightsql-dbapi==0.2.2",
     "sqlalchemy==1.4.54",
     "protobuf==7.36.2",
     # tests/unit/test_compose_ports.py reads compose.yaml

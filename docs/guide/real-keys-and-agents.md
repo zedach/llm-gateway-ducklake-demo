@@ -32,7 +32,7 @@ When you are done, empty the keys in `.env`, put `LITELLM_CONFIG` and `TRAFFIC_E
 The scripted agent replays MCP calls; a real agent makes them itself. Give it its own personal access token, minted with the QoD CLI as the `agent` principal and branch-only, like the scripted agent's. Example with Claude Code, after `docker compose run --rm agent reset`:
 
 ```bash
-alias qod='uvx qod@0.15.1'   # the QoD CLI at the demo's version; or pip install qod==0.15.1
+alias qod='uvx qod@0.15.3'   # the QoD CLI at the demo's version; or pip install qod==0.15.3
 echo demo-agent-password | qod login --url http://localhost:20900 --username agent --tenant acme --password-stdin
 PAT=$(qod --json auth pat create --name claude-code --branch-only | jq -r .token)
 claude mcp add --transport http qod http://localhost:20900/mcp --header "Authorization: Bearer $PAT"

@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in the demo does not run as the README or the guide says.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Demo version or commit
+      description: The release tag or the commit hash you cloned.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS and architecture
+      placeholder: macOS 14 arm64, Ubuntu 24.04 x86_64
+    validations:
+      required: true
+  - type: input
+    id: docker
+    attributes:
+      label: Docker and Docker Compose versions
+      description: Output of `docker --version` and `docker compose version`.
+    validations:
+      required: true
+  - type: textarea
+    id: ran
+    attributes:
+      label: What you ran
+      description: The exact commands, in order.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant part of `docker compose logs <service>`. Remove any secret first.
+      render: text

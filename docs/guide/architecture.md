@@ -4,6 +4,14 @@ This chapter shows the demo's services, the path from a gateway request to a das
 
 A runnable demo of a governed analytics path for an enterprise LLM gateway: every request that goes through LiteLLM lands in DuckLake through Quack on Demand (QoD), Starflow turns the raw telemetry into modeled tables, and Superset reads them over Arrow Flight SQL. QoD enforces row-level security, author stamping and branches on the server, for people, BI, the transforms and an AI agent alike. The company (`acme`), its teams (`data`, `support`, `product`), people and budgets are fictional.
 
+## Terms
+
+- [DuckLake](https://ducklake.select): an open table format that keeps its catalog in a SQL database (here Postgres) and its data as Parquet files in an object store (here SeaweedFS).
+- [Quack on Demand](https://github.com/starlake-ai/qod) (QoD): a server that runs DuckDB nodes on a DuckLake catalog and serves them over Arrow Flight SQL and DuckDB's Quack protocol, with authentication, grants and row policies.
+- [Starflow](https://github.com/starlake-ai/starflow): the transform engine that builds the modeled tables from SQL. Its Docker image is still published as `starlakeai/starlake`, the project's earlier name.
+- [litellm-ducklake-sink](https://github.com/starlake-ai/litellm-ducklake-sink): a LiteLLM callback that writes each request to DuckLake through QoD.
+- **Tenant**: QoD's top-level isolation unit; the demo has one, `acme`. A **pool** is a group of DuckDB nodes serving one database for one workload (`bi` here). A **principal** is a QoD user or service identity with its own grants. A **PAT** is a personal access token of a principal; the agent's is restricted to branches. A **branch** is a zero-copy fork of the database where writes are isolated until a person merges them.
+
 ## Components
 
 ![The demo's architecture: the clients of Quack on Demand on the left, grouped by what they do (LiteLLM and the seed write; Starflow and the scripted agent read and write; Superset and the marimo notebook read), QoD in the middle with its Flight SQL, Quack, MCP and REST entry points and its grants, row policies and author stamping, and DuckLake on the right, with a Postgres catalog and SeaweedFS S3 for the Parquet files](../diagrams/architecture.svg)
@@ -25,7 +33,7 @@ The Compose services:
 |---|---|---|
 | `postgres` | `postgres:16.16` | QoD control plane, DuckLake catalog, LiteLLM and Superset metadata |
 | `seaweedfs` | `chrislusf/seaweedfs:4.54` | S3 store for DuckLake's Parquet files (bucket `ducklake`) |
-| `qod` | `starlakeai/quack-on-demand:0.15.1` | Flight SQL edge, REST, MCP, the DuckDB nodes |
+| `qod` | `starlakeai/quack-on-demand:0.15.3` | Flight SQL edge, REST, MCP, the DuckDB nodes |
 | `litellm` | `litellm/litellm:v1.110.0` + `litellm-ducklake-sink==0.2.0` | the gateway, with mock models and real model names |
 | `starflow` | `starlakeai/starlake:1.9.1` | runs the three transforms on a fixed interval |
 | `superset` | `apache/superset:6.1.0-py312` + a `qod` dialect | the dashboards |

@@ -286,34 +286,16 @@ wheels = [
 [[package]]
 name = "flightsql-dbapi"
 version = "0.2.2"
-source = { url = "https://github.com/zedach/flightsql-dbapi/archive/af228238bcbadcad48550c03605649a9434db201.tar.gz" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "protobuf" },
     { name = "pyarrow" },
     { name = "sqlalchemy" },
 ]
-sdist = { hash = "sha256:30c4df80fe38211a3efdc5c9f625a9020ff6140ba162e34abfbb1a74b197bf5f" }
-
-[package.metadata]
-requires-dist = [
-    { name = "black", marker = "extra == 'lint'" },
-    { name = "build", marker = "extra == 'dev'" },
-    { name = "flake8", marker = "extra == 'lint'" },
-    { name = "flightsql-dbapi", extras = ["test", "lint"], marker = "extra == 'dev'" },
-    { name = "isort", marker = "extra == 'lint'", specifier = ">5.10.0" },
-    { name = "mypy", marker = "extra == 'lint'", specifier = ">1.5.0" },
-    { name = "pandas", marker = "extra == 'test'", specifier = ">2.0" },
-    { name = "pdoc", marker = "extra == 'dev'" },
-    { name = "protobuf", specifier = ">=4.21.0" },
-    { name = "pyarrow", specifier = ">=14.0.1" },
-    { name = "pyproject-flake8", marker = "extra == 'lint'" },
-    { name = "pytest", marker = "extra == 'test'" },
-    { name = "pytest-cov", extras = ["all"], marker = "extra == 'test'" },
-    { name = "sqlalchemy", specifier = "<2.0" },
-    { name = "toml-cli", marker = "extra == 'lint'" },
-    { name = "types-protobuf", marker = "extra == 'lint'" },
+sdist = { url = "https://files.pythonhosted.org/packages/a3/74/3c7c2fd4b375473bfdaf3c533dd8126bd46a2ba5d27ad41f6c934bdd11bf/flightsql_dbapi-0.2.2.tar.gz", hash = "sha256:b6de4d81fa31e7357507c3d493be31c4e68672dd1b4a2a4554463ac4450e5851", size = 67072, upload-time = "2024-09-25T16:52:12.593Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/01/e2/be23bdc088ef3d2df8b72f6115fa3bf06d3d6dd988233f73e80c62033775/flightsql_dbapi-0.2.2-py3-none-any.whl", hash = "sha256:dadeea003e6450fcc9dcd21c2da46463776e2f2c83ce4b705ea09d6d73c409db", size = 23253, upload-time = "2024-09-25T16:52:11.356Z" },
 ]
-provides-extras = ["test", "lint", "dev"]
 
 [[package]]
 name = "greenlet"
@@ -536,7 +518,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "duckdb", specifier = "==2.0.0" },
-    { name = "flightsql-dbapi", url = "https://github.com/zedach/flightsql-dbapi/archive/af228238bcbadcad48550c03605649a9434db201.tar.gz" },
+    { name = "flightsql-dbapi", specifier = "==0.2.2" },
     { name = "protobuf", specifier = "==7.36.2" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pyyaml", specifier = "==6.0.3" },
@@ -549,7 +531,7 @@ notebook = [
     { name = "marimo", specifier = "==0.25.2" },
     { name = "polars", specifier = "==2.1.0" },
 ]
-tools = [{ name = "qod", specifier = "==0.15.1" }]
+tools = [{ name = "qod", specifier = "==0.15.3" }]
 
 [[package]]
 name = "loro"
@@ -1325,7 +1307,7 @@ wheels = [
 
 [[package]]
 name = "qod"
-version = "0.15.1"
+version = "0.15.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "adbc-driver-flightsql", marker = "platform_machine != 'ARM64' or sys_platform != 'win32'" },
@@ -1338,9 +1320,9 @@ dependencies = [
     { name = "tomli-w" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9e/16/5850e0d5d86b2cd6e4a89623ac31ee927079a712d8f0bbb4367fd5e1d0c1/qod-0.15.1.tar.gz", hash = "sha256:5e53319cfee7c98b0253b0efefe5c17b6a79c3d7a1130876668221b5dab97472", size = 2576595, upload-time = "2026-11-26T13:45:00.269Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bd/ed/c04f288d937f62332be6fe99c9186fa79cb7689119f10276aedcc9e4762d/qod-0.15.3.tar.gz", hash = "sha256:fab1175de9d119811fc782fa7d5c5fcf4e7283358458406d951726d92932df6d", size = 2595220, upload-time = "2026-11-29T16:40:36.079Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/21/54/402a72d41cef94c40a25c7fc394ee361e535780898a4ca9b9b3cd10b416d/qod-0.15.1-py3-none-any.whl", hash = "sha256:e4f7b16b0d78093322126fcd5bd0d48a37c93fc277186ae85b75eabf5c18e2ae", size = 2411737, upload-time = "2026-11-26T13:44:58.614Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/f2/d97345d9ce8ddeb828fc0f4ca38653ffbe89b691bc13691a411373df6f8c/qod-0.15.3-py3-none-any.whl", hash = "sha256:dbc437793522d692ee012c09e31073c8893275ec6279657cb3b00c038323d7c8", size = 2427620, upload-time = "2026-11-29T16:40:34.725Z" },
 ]
 
 [[package]]

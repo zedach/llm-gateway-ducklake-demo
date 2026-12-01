@@ -7,10 +7,13 @@ the same dashboard and QoD decides the rows. The Superset users support_lead and
 dashboard roles that open each dashboard, are created here.
 
 One dashboard template (superset/dashboard_template.json) becomes "LLM gateway" and "LLM gateway
-(branch preview)". Objects are found by name and created only when missing; a chart whose stored
-params differ from the template is updated.
+(branch preview)". Objects are found by name and created only when missing; a dataset whose stored
+SQL differs from the template, or a chart whose stored params differ, is updated. A dataset is also
+set up again until it carries the mark written at the end of its setup. An object whose
+template entry says `renamed_from` is found by that former name and renamed in place.
 """
 import copy
+import hashlib
 import json
 import os
 import sys
@@ -35,6 +38,8 @@ CONNECTIONS = {
 }
 LABELS = {"qod": None, "branch_preview": "branch preview"}
 CHART_HEIGHT = 50
+# In a dataset's `extra`: what its last complete setup was made from.
+SETUP_KEY = "demo_setup"
 
 # Superset users besides admin: (password env var, default, roles). Dashboard access is given by
 # role (DASHBOARD_RBAC); the rows each user gets are decided by QoD.
@@ -111,6 +116,9 @@ def query_context(chart: dict, dataset_id: int, params: dict) -> dict:
 def build_dashboards(template: dict, connections: dict[str, int]) -> list[dict]:
     """Expand the template into one dashboard spec per connection: its database id, its
     datasets and its charts (chart names carry the connection label to stay unique)."""
+    def slice_name(name: str, label: str | None) -> str:
+        return f"{name} [{label}]" if label else name
+
     out = []
     for dash in template["dashboards"]:
         key = dash["connection"]
@@ -120,7 +128,8 @@ def build_dashboards(template: dict, connections: dict[str, int]) -> list[dict]:
             "connection": key,
             "database_id": connections[key],
             "datasets": {name: dict(spec) for name, spec in template["datasets"].items()},
-            "charts": [dict(copy.deepcopy(c), slice_name=f"{c['name']} [{label}]" if label else c["name"])
+            "charts": [dict(copy.deepcopy(c), slice_name=slice_name(c["name"], label),
+                            former_slice_name=slice_name(c["renamed_from"], label) if "renamed_from" in c else None)
                        for c in template["charts"]],
             "roles": dash.get("roles", []),
             "label_colors": template.get("label_colors", {}),
@@ -228,20 +237,58 @@ def ensure_database(ss: Superset, key: str) -> int:
     return db_id
 
 
-def ensure_dataset(ss: Superset, db_id: int, name: str, spec: dict) -> dict:
-    found = ss.find("dataset", [("table_name", "eq", name), ("database", "rel_o_m", db_id)])
-    if found:
-        # The list row is enough (the id); reading the dataset itself connects to the database,
-        # which fails for the branch preview while no branch exists.
-        return found
-    ds_id = ss.call("POST", "/api/v1/dataset/", json={"database": db_id, "table_name": name, "sql": spec["sql"],
-                                                      "schema": config.MODEL_SCHEMA})["id"]
+def find_dataset(ss: Superset, db_id: int, name: str, spec: dict) -> dict | None:
+    """The dataset under its name, or else under the name it had before (`renamed_from`)."""
+    for candidate in filter(None, (name, spec.get("renamed_from"))):
+        found = ss.find("dataset", [("table_name", "eq", candidate), ("database", "rel_o_m", db_id)])
+        if found:
+            return found
+    return None
+
+
+def setup_mark(spec: dict) -> str:
+    return hashlib.sha256(json.dumps([spec["sql"], spec.get("temporal")]).encode()).hexdigest()[:16]
+
+
+def dataset_extra(found: dict) -> dict:
+    return json.loads(found.get("extra") or "{}")
+
+
+def dataset_outdated(found: dict, name: str, spec: dict) -> bool:
+    """Renamed or changed in the template, or its last setup did not reach the end."""
+    return (found["table_name"] != name or found["sql"] != spec["sql"]
+            or dataset_extra(found).get(SETUP_KEY) != setup_mark(spec))
+
+
+def finish_dataset(ss: Superset, ds_id: int, extra: dict, spec: dict) -> None:
+    """Read the columns, then mark the setup complete. The mark comes last, so a failure on the
+    way leaves the dataset outdated and the next run does it again."""
     ss.call("PUT", f"/api/v1/dataset/{ds_id}/refresh")
+    changes = {"extra": json.dumps({**extra, SETUP_KEY: setup_mark(spec)})}
     if spec.get("temporal"):
         ds = ss.call("GET", f"/api/v1/dataset/{ds_id}")["result"]
         cols = [{"id": c["id"], "column_name": c["column_name"], "is_dttm": c["column_name"] == spec["temporal"] or c["is_dttm"]}
                 for c in ds["columns"]]
-        ss.call("PUT", f"/api/v1/dataset/{ds_id}", json={"main_dttm_col": spec["temporal"], "columns": cols})
+        changes.update(main_dttm_col=spec["temporal"], columns=cols)
+    ss.call("PUT", f"/api/v1/dataset/{ds_id}", json=changes)
+
+
+def ensure_dataset(ss: Superset, db_id: int, name: str, spec: dict) -> dict:
+    found = find_dataset(ss, db_id, name, spec)
+    if found:
+        # The list row is enough (id, name, SQL, extra); reading the dataset itself connects to the
+        # database, which fails for the branch preview while no branch exists.
+        if dataset_outdated(found, name, spec):
+            extra = {k: v for k, v in dataset_extra(found).items() if k != SETUP_KEY}
+            # the old mark goes with the first write: it may match this template (SQL edited by hand)
+            ss.call("PUT", f"/api/v1/dataset/{found['id']}",
+                    json={"table_name": name, "sql": spec["sql"], "extra": json.dumps(extra)})
+            finish_dataset(ss, found["id"], extra, spec)
+            log(f"dataset {name} updated on database {db_id}")
+        return found
+    ds_id = ss.call("POST", "/api/v1/dataset/", json={"database": db_id, "table_name": name, "sql": spec["sql"],
+                                                      "schema": config.MODEL_SCHEMA})["id"]
+    finish_dataset(ss, ds_id, {}, spec)
     log(f"dataset {name} created on database {db_id}")
     return ss.call("GET", f"/api/v1/dataset/{ds_id}")["result"]
 
@@ -249,12 +296,19 @@ def ensure_dataset(ss: Superset, db_id: int, name: str, spec: dict) -> dict:
 def ensure_chart(ss: Superset, spec: dict, dataset_id: int, dashboard_id: int) -> dict:
     params = chart_params(spec, dataset_id)
     found = ss.find("chart", [("slice_name", "eq", spec["slice_name"])])
+    renamed = False
+    if not found and spec.get("former_slice_name"):
+        found = ss.find("chart", [("slice_name", "eq", spec["former_slice_name"])])
+        renamed = found is not None
     if found:
         saved = ss.call("GET", f"/api/v1/chart/{found['id']}")["result"]
+        changes = {"slice_name": spec["slice_name"]} if renamed else {}
         if json.loads(saved.get("params") or "{}") != params:
+            changes.update(params=json.dumps(params), query_context=json.dumps(query_context(spec, dataset_id, params)),
+                           datasource_id=dataset_id, datasource_type="table")
+        if changes:
             # the template changed since this chart was made: bring it up to date
-            ss.call("PUT", f"/api/v1/chart/{found['id']}", json={
-                "params": json.dumps(params), "query_context": json.dumps(query_context(spec, dataset_id, params))})
+            ss.call("PUT", f"/api/v1/chart/{found['id']}", json=changes)
             log(f"chart {spec['slice_name']} updated")
         return saved
     body = {"slice_name": spec["slice_name"], "viz_type": spec["viz_type"], "datasource_id": dataset_id,
@@ -265,14 +319,16 @@ def ensure_chart(ss: Superset, spec: dict, dataset_id: int, dashboard_id: int) -
     return ss.call("GET", f"/api/v1/chart/{chart_id}")["result"]
 
 
-def ensure_dashboard(ss: Superset, dash: dict) -> int:
+def ensure_dashboard(ss: Superset, dash: dict, hold_back: set[str] = frozenset()) -> int:
     found = ss.find("dashboard", [("dashboard_title", "eq", dash["title"])])
     if found:
         dash_id = found["id"]
     else:
         dash_id = ss.call("POST", "/api/v1/dashboard/", json={"dashboard_title": dash["title"], "published": True})["id"]
         log(f"dashboard {dash['title']} created")
-    datasets = {name: ensure_dataset(ss, dash["database_id"], name, spec) for name, spec in dash["datasets"].items()}
+    # a held back dataset is used as stored; it is only created if it does not exist
+    datasets = {name: (name in hold_back and find_dataset(ss, dash["database_id"], name, spec))
+                or ensure_dataset(ss, dash["database_id"], name, spec) for name, spec in dash["datasets"].items()}
     charts = [(spec, ensure_chart(ss, spec, datasets[spec["dataset"]]["id"], dash_id)) for spec in dash["charts"]]
     layout = position_json(dash["title"], charts)
     # Superset rebuilds a dashboard's chart list from json_metadata.positions, so the layout goes there too.
@@ -288,14 +344,16 @@ def ensure_dashboard(ss: Superset, dash: dict) -> int:
 
 @contextlib.contextmanager
 def branch_for_setup():
-    """Superset reads a dataset's columns when it is created, which needs the branch. On a first
-    run, before any agent has created it, make a short-lived branch as ops and discard it after."""
+    """Superset reads a dataset's columns when it is created or changed, which needs the branch. When
+    no agent has created it (first run, upgrade), make a short-lived branch as ops and discard it after."""
     rest = QoDRest()
     rest.login("ops", config.env("QOD_OPS_PASSWORD", "demo-ops-password"), tenant=config.TENANT)
     path = f"/api/branch/tenant/{config.TENANT}/database/{config.CATALOG}/branches/{config.BRANCH}"
     try:
         exists = rest.get(path)["branch"]["status"] in ("open", "proposed")
-    except QoDError:
+    except QoDError as e:
+        if e.status != 404:  # refused or failing, which says nothing about the branch
+            raise
         exists = False
     if exists:
         yield
@@ -311,9 +369,35 @@ def branch_for_setup():
         log(f"temporary branch {config.BRANCH} discarded")
 
 
-def datasets_missing(ss: "Superset", dash: dict) -> bool:
-    return any(ss.find("dataset", [("table_name", "eq", n), ("database", "rel_o_m", dash["database_id"])]) is None
-               for n in dash["datasets"])
+def datasets_need_setup(ss: "Superset", dash: dict) -> bool:
+    """Whether a dataset has to be created or changed, which reads the database (and so the branch)."""
+    for name, spec in dash["datasets"].items():
+        found = find_dataset(ss, dash["database_id"], name, spec)
+        if found is None or dataset_outdated(found, name, spec):
+            return True
+    return False
+
+
+def ensure_budget_month_column() -> None:
+    """The budget dataset reads budget_month. Starflow adds it to an older table in its next
+    cycle, which may come after this setup, so it is added here too."""
+    with flight.connect("ops", config.env("QOD_OPS_PASSWORD", "demo-ops-password")) as conn:
+        flight.query(conn, f"ALTER TABLE IF EXISTS {config.CATALOG}.{config.MODEL_SCHEMA}.budget_burn "
+                           "ADD COLUMN IF NOT EXISTS budget_month DATE", retry_for=120)
+
+
+def branch_has_budget_month() -> bool:
+    """A branch holds the tables as they were when it was made: one left open since before
+    budget_month existed does not have the column."""
+    table = f"{config.CATALOG}.{config.MODEL_SCHEMA}.budget_burn"
+    with flight.connect("ops", config.env("QOD_OPS_PASSWORD", "demo-ops-password"), branch=config.BRANCH) as conn:
+        try:
+            flight.query(conn, f"SELECT budget_month FROM {table} LIMIT 0", retry_for=180)
+        except Exception as e:  # noqa: BLE001 - ADBC raises several classes for the same cause
+            if "budget_month" not in str(e):
+                raise
+            return False
+    return True
 
 
 def ensure_role(ss: Superset, name: str) -> int:
@@ -342,12 +426,18 @@ def main() -> int:
     ss = Superset(config.env("SUPERSET_URL", "http://localhost:8088"))
     ss.wait_ready()
     ss.login(config.env("SUPERSET_ADMIN_USERNAME", "admin"), config.env("SUPERSET_ADMIN_PASSWORD", "admin"))
+    ensure_budget_month_column()
     ensure_users(ss)
     connections = {key: ensure_database(ss, key) for key in CONNECTIONS}
     for dash in build_dashboards(template, connections):
-        needs_branch = CONNECTIONS[dash["connection"]][1] and datasets_missing(ss, dash)
+        needs_branch = CONNECTIONS[dash["connection"]][1] and datasets_need_setup(ss, dash)
         with branch_for_setup() if needs_branch else contextlib.nullcontext():
-            ensure_dashboard(ss, dash)
+            hold_back = set()
+            if needs_branch and not branch_has_budget_month():
+                hold_back = {"budget_burn_this_month"}
+                log(f"branch {config.BRANCH} was made before budget_month existed: its budget dataset is left as is. "
+                    "Merge or discard the branch, then run `docker compose up -d` again")
+            ensure_dashboard(ss, dash, hold_back)
     log("done")
     return 0
 
