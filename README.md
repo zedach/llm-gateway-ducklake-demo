@@ -10,7 +10,9 @@ Everything runs on your machine, with mock model answers and no provider key. Re
 
 **[Quick start](#quick-start)**, then **[replay the story](#replay-the-story)**.
 
-Inspired by the Starlake blog post [LiteLLM telemetry in DuckLake, without an export pipeline](https://docs.starlake.ai/blog/litellm-ducklake-sink); built with three open source Starlake projects: litellm-ducklake-sink, Quack on Demand and Starflow.
+The blog post [An AI agent proposes, a person merges: a data fix with QoD](https://blog.starlake.ai/agent-writes-on-a-branch) tells this story step by step and explains what QoD does at each one. An earlier post, [LiteLLM telemetry in DuckLake, without an export pipeline](https://blog.starlake.ai/litellm-ducklake-sink), covers how the requests reach DuckLake.
+
+The demo is built with three open source Starlake projects: litellm-ducklake-sink, Quack on Demand and Starflow.
 
 ![The LLM gateway dashboard signed in to Superset as admin: the spend by team chart has an unattributed bar, and the keys legacy-1 and legacy-2 are listed as unattributed](docs/screenshots/dashboard-admin.png)
 
